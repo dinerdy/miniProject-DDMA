@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BCM2133 - Member 3 Bumper Cars</title>
+<style>
+    body {
+        margin: 0;
+        padding: 16px;
+        font-family: Arial, sans-serif;
+        text-align: center;
+        background: #f3f3f3;
+        color: #222;
+    }
+    h1 { font-size: 23px; margin: 8px 0 12px; }
+    canvas {
+        display: block;
+        width: min(95vw, 900px);
+        height: auto;
+        margin: auto;
+        background: #fff;
+        border: 1px solid #777;
+        touch-action: none;
+    }
+    .panel {
+        max-width: 870px;
+        margin: 12px auto;
+        padding: 12px;
+        background: white;
+        border: 1px solid #bbb;
+        text-align: left;
+    }
+    .group { margin: 10px 0; padding-bottom: 8px; border-bottom: 1px solid #ddd; }
+    .section-title {
+        text-align: center;
+        font-weight: bold;
+        margin: 8px 0 14px;
+        font-size: 18px;
+    }
+    .member-name {
+        display: table;
+        margin: 0 auto 16px;
+        padding: 9px 14px;
+        border-radius: 7px;
+        background: #e5e5e5;
+        color: #222;
+        font-weight: bold;
+        font-size: 14px;
+        text-align: center;
+    }
+    button { margin: 4px; padding: 8px 12px; cursor: pointer; }
+    label { display: inline-block; margin: 7px 12px 7px 0; }
+    input[type="range"] { vertical-align: middle; width: 145px; }
+    .hint { font-size: 13px; color: #555; }
+</style>
+</head>
+<body>
+
+<h1>MEMBER 3: BUMPER CARS</h1>
+<canvas id="glCanvas" width="900" height="560"></canvas>
+
+<div class="panel">
+    <div class="section-title">OBJECT TRANSFORMATION &amp; COLOR</div>
+    <div class="member-name">NURSOFIYA DAMIA (CD26018)</div>
+    <div class="group">
+        <strong>Parent controls – Car chassis and movement</strong><br>
+        <button id="parentStart">Start Parent</button>
+        <button id="parentStop">Stop Parent</button>
+        <button id="resetRotation">Reset X/Y Rotation</button>
+        <button id="changeParentColor">Change Parent Color</button>
+        <button id="revertParentColor">Revert Parent Color</button><br>
+        <label>Parent speed:
+            <input id="parentSpeed" type="range" min="0" max="3" step="0.1" value="1">
+            <span id="parentSpeedValue">1.0</span>
+        </label>
+        <label>Parent alpha:
+            <input id="parentAlpha" type="range" min="0.2" max="1" step="0.1" value="1">
+            <span id="parentAlphaValue">1.0</span>
+        </label>
+    </div>
+
+    <div class="group">
+        <strong>Child controls – Spinning bumper ring and beacon</strong><br>
+        <button id="childStart">Start Child</button>
+        <button id="childStop">Stop Child</button>
+        <button id="changeChildColor">Change Child Color</button>
+        <button id="revertChildColor">Revert Child Color</button><br>
+        <label>Child speed:
+            <input id="childSpeed" type="range" min="0" max="5" step="0.1" value="1">
+            <span id="childSpeedValue">1.0</span>
+        </label>
+    </div>
+    <p id="status">Parent: Running | Child: Running</p>
+</div>
+
+<script>
+// ============================================================
+// WEBGL SETUP
+// ============================================================
+const canvas = document.getElementById("glCanvas");
+const gl = canvas.getContext("webgl", { alpha: true, antialias: true });
+if (!gl) {
+    alert("WebGL is not supported by this browser.");
+    throw new Error("WebGL is not supported.");
+}
+
+// ============================================================
+// VERTEX SHADER: position, normal, lighting
+// ============================================================
+const vertexShaderSource = `
+attribute vec3 a_position;
+attribute vec3 a_normal;
+
+uniform mat4 u_matrix;
+uniform mat4 u_model;
+uniform mat4 u_normalMatrix;
+
+varying vec3 v_normal;
+
+void main() {
+    gl_Position = u_matrix * vec4(a_position, 1.0);
+    v_normal = mat3(u_normalMatrix) * a_normal;
+}
+`;
+
+// ============================================================
+// FRAGMENT SHADER: directional lighting and RGBA color
+// ============================================================
+const fragmentShaderSource = `
+precision mediump float;
+
+uniform vec4 u_color;
+varying vec3 v_normal;
+
+void main() {
+    vec3 normal = normalize(v_normal);
+    vec3 lightDirection = normalize(vec3(-0.4, 0.8, 0.6));
+    float diffuse = max(dot(normal, lightDirection), 0.0);
+    float lighting = 0.35 + 0.65 * diffuse;
+    gl_FragColor = vec4(u_color.rgb * lighting, u_color.a);
+}
+`;
+
+function createShader(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const message = gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+        throw new Error("Shader compilation error: " + message);
+    }
+    return shader;
+}
+
+const vertexShader = createShader(gl.VERTEX_SHADER, vertexShaderSource);
+const fragmentShader = createShader(gl.FRAGMENT_SHADER, fragmentShaderSource);
+const program = gl.createProgram();
+gl.attachShader(program, vertexShader);
+gl.attachShader(program, fragmentShader);
+gl.linkProgram(program);
+if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error("Program link error: " + gl.getProgramInfoLog(program));
+}
+gl.useProgram(program);
+
+const positionLocation = gl.getAttribLocation(program, "a_position");
+const normalLocation = gl.getAttribLocation(program, "a_normal");
+const matrixLocation = gl.getUniformLocation(program, "u_matrix");
+const modelLocation = gl.getUniformLocation(program, "u_model");
+const normalMatrixLocation = gl.getUniformLocation(program, "u_normalMatrix");
+const colorLocation = gl.getUniformLocation(program, "u_color");
+
+// ============================================================
+// INDEXED CUBE GEOMETRY
+// 24 vertices (4 per face) and 36 indices.
+// All solid objects are drawn using gl.drawElements.
+// ============================================================
+const cubePositions = [];
+const cubeNormals = [];
+const cubeIndices = [];
+
+function addFace(a, b, c, d, normal) {
+    const start = cubePositions.length / 3;
+    cubePositions.push(...a, ...b, ...c, ...d);
+    for (let i = 0; i < 4; i++) cubeNormals.push(...normal);
+    cubeIndices.push(
+        start, start + 1, start + 2,
+        start, start + 2, start + 3
+    );
+}
+
+addFace([-0.5,-0.5, 0.5], [0.5,-0.5, 0.5], [0.5,0.5,0.5], [-0.5,0.5,0.5], [0,0,1]);
+addFace([0.5,-0.5,-0.5], [-0.5,-0.5,-0.5], [-0.5,0.5,-0.5], [0.5,0.5,-0.5], [0,0,-1]);
+addFace([-0.5,-0.5,-0.5], [-0.5,-0.5,0.5], [-0.5,0.5,0.5], [-0.5,0.5,-0.5], [-1,0,0]);
+addFace([0.5,-0.5,0.5], [0.5,-0.5,-0.5], [0.5,0.5,-0.5], [0.5,0.5,0.5], [1,0,0]);
+addFace([-0.5,0.5,0.5], [0.5,0.5,0.5], [0.5,0.5,-0.5], [-0.5,0.5,-0.5], [0,1,0]);
+addFace([-0.5,-0.5,-0.5], [0.5,-0.5,-0.5], [0.5,-0.5,0.5], [-0.5,-0.5,0.5], [0,-1,0]);
+
+const positionBuffer = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(cubePositions), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(positionLocation);
+gl.vertexAttribPointer(positionLocation, 3, gl.FLOAT, false, 0, 0);
+
+const normalBuffer = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, normalBuffer);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(cubeNormals), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(normalLocation);
+gl.vertexAttribPointer(normalLocation, 3, gl.FLOAT, false, 0, 0);
+
+const indexBuffer = gl.createBuffer();
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(cubeIndices), gl.STATIC_DRAW);
+
+// ============================================================
+// MATRIX UTILITIES – column-major 4x4 matrices
+// ============================================================
+function identity() {
+    return new Float32Array([
+        1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1
+    ]);
+}
+
+function multiply(a, b) {
+    const out = new Float32Array(16);
+    for (let col = 0; col < 4; col++) {
+        for (let row = 0; row < 4; row++) {
+            out[col * 4 + row] =
+                a[0 * 4 + row] * b[col * 4 + 0] +
+                a[1 * 4 + row] * b[col * 4 + 1] +
+                a[2 * 4 + row] * b[col * 4 + 2] +
+                a[3 * 4 + row] * b[col * 4 + 3];
+        }
+    }
+    return out;
+}
+
+function translation(x, y, z) {
+    const m = identity();
+    m[12] = x; m[13] = y; m[14] = z;
+    return m;
+}
+
+function scaling(x, y, z) {
+    const m = identity();
+    m[0] = x; m[5] = y; m[10] = z;
+    return m;
+}
+
+function rotationX(a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    return new Float32Array([
+        1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1
+    ]);
+}
+
+function rotationY(a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    return new Float32Array([
+        c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1
+    ]);
+}
+
+function rotationZ(a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    return new Float32Array([
+        c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1
+    ]);
+}
+
+function perspective(fov, aspect, near, far) {
+    const f = 1 / Math.tan(fov / 2);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+        f/aspect,0,0,0,
+        0,f,0,0,
+        0,0,(far+near)*nf,-1,
+        0,0,(2*far*near)*nf,0
+    ]);
+}
+
+// For this scene, model matrices contain rotation and scale but no shear.
+// This inverse-transpose helper supplies the normal matrix for correct lighting.
+function normalMatrixFromModel(m) {
+    // Inverse-transpose of the upper-left 3x3 model matrix.
+    const a = m[0], b = m[4], c = m[8];
+    const d = m[1], e = m[5], f = m[9];
+    const g = m[2], h = m[6], i = m[10];
+
+    const c00 = e*i - f*h;
+    const c01 = f*g - d*i;
+    const c02 = d*h - e*g;
+    const c10 = c*h - b*i;
+    const c11 = a*i - c*g;
+    const c12 = b*g - a*h;
+    const c20 = b*f - c*e;
+    const c21 = c*d - a*f;
+    const c22 = a*e - b*d;
+
+    const determinant = a*c00 + b*c01 + c*c02;
+    const invDet = Math.abs(determinant) < 0.000001 ? 1 : 1 / determinant;
+
+    const out = identity();
+    out[0] = c00 * invDet; out[1] = c10 * invDet; out[2] = c20 * invDet;
+    out[4] = c01 * invDet; out[5] = c11 * invDet; out[6] = c21 * invDet;
+    out[8] = c02 * invDet; out[9] = c12 * invDet; out[10] = c22 * invDet;
+    return out;
+}
+
+const projection = perspective(Math.PI / 4, canvas.width / canvas.height, 0.1, 100);
+const view = multiply(translation(0, -1.8, -16), rotationX(0.58));
+
+function drawCube(model, color, alpha = 1) {
+    const mvp = multiply(projection, multiply(view, model));
+    gl.uniformMatrix4fv(matrixLocation, false, mvp);
+    gl.uniformMatrix4fv(modelLocation, false, model);
+    gl.uniformMatrix4fv(normalMatrixLocation, false, normalMatrixFromModel(model));
+    gl.uniform4fv(colorLocation, [color[0], color[1], color[2], alpha]);
+    gl.drawElements(gl.TRIANGLES, cubeIndices.length, gl.UNSIGNED_SHORT, 0);
+}
+
+function box(parentMatrix, x, y, z, sx, sy, sz, color, alpha = 1, localRotation = null) {
+    let model = multiply(parentMatrix, translation(x, y, z));
+    if (localRotation) model = multiply(model, localRotation);
+    model = multiply(model, scaling(sx, sy, sz));
+    drawCube(model, color, alpha);
+}
+
+// ============================================================
+// MEMBER 3 STATE
+// Parent state controls chassis and car path.
+// Child state controls ring/beacon spin independently.
+// ============================================================
+let parentRunning = true;
+let childRunning = true;
+let parentSpeed = 1.0;
+let childSpeed = 1.0;
+let parentAlpha = 1.0;
+let parentTime = 0;
+let childTime = 0;
+let lastFrame = 0;
+
+let dragRotationX = 0;
+let dragRotationY = 0;
+
+const originalParentColors = [
+    [0.88,0.12,0.12],
+    [0.12,0.28,0.88],
+    [0.12,0.65,0.25],
+    [0.95,0.55,0.05]
+];
+const parentColors = originalParentColors.map(c => [...c]);
+
+const originalChildColor = [0.12, 0.12, 0.15];
+let childColor = [...originalChildColor];
+let parentColorChanged = false;
+let childColorChanged = false;
+
+// Four cars share Member 3's animation and interaction controls.
+const cars = [
+    { radius: 2.35, phase: 0, direction: 1 },
+    { radius: 2.35, phase: Math.PI / 2, direction: -1 },
+    { radius: 2.35, phase: Math.PI, direction: 1 },
+    { radius: 2.35, phase: Math.PI * 1.5, direction: -1 }
+];
+
+// ============================================================
+// ARENA – floor, grid and boundary walls
+// ============================================================
+function drawArena() {
+    const world = identity();
+
+    // Main arena floor
+    box(world, 0, -0.38, 0, 10.5, 0.35, 10.5, [0.78,0.78,0.78]);
+
+    // Four low boundary walls
+    const wall = [0.48,0.50,0.54];
+    box(world, 0, -0.02, -5.15, 10.5, 0.45, 0.22, wall);
+    box(world, 0, -0.02,  5.15, 10.5, 0.45, 0.22, wall);
+    box(world, -5.15, -0.02, 0, 0.22, 0.45, 10.5, wall);
+    box(world,  5.15, -0.02, 0, 0.22, 0.45, 10.5, wall);
+
+    // Grid is represented by thin cubes so it also uses indexed drawElements.
+    const gridColor = [0.38,0.40,0.43];
+    for (let i = -5; i <= 5; i++) {
+        const p = i * 0.9;
+        box(world, p, -0.185, 0, 0.018, 0.012, 9.0, gridColor);
+        box(world, 0, -0.185, p, 9.0, 0.012, 0.018, gridColor);
+    }
+}
+
+// ============================================================
+// CHILD OBJECT – 8-cube spinning bumper ring + beacon
+// Child transformation is local to its parent chassis.
+// ============================================================
+function drawChild(parentMatrix, spin) {
+    const childPivot = multiply(parentMatrix, translation(0, 0.28, 0));
+    const ringRotation = multiply(childPivot, rotationY(spin));
+
+    const ringPositions = [
+        [0.00, 0.00, 0.66],
+        [0.47, 0.00, 0.47],
+        [0.66, 0.00, 0.00],
+        [0.47, 0.00,-0.47],
+        [0.00, 0.00,-0.66],
+        [-0.47,0.00,-0.47],
+        [-0.66,0.00, 0.00],
+        [-0.47,0.00, 0.47]
+    ];
+
+    ringPositions.forEach(p => {
+        box(ringRotation, p[0], p[1], p[2],
+            0.30, 0.17, 0.22, childColor, 1);
+    });
+
+    // Beacon mast and independently spinning beacon head
+    box(parentMatrix, 0, 0.76, 0, 0.12, 0.32, 0.12, [0.25,0.25,0.28], 1);
+
+    const beaconPivot = multiply(
+        parentMatrix,
+        multiply(translation(0, 0.94, 0), rotationY(spin * 1.6))
+    );
+    box(beaconPivot, 0, 0, 0, 0.48, 0.13, 0.13, [1.0,0.82,0.05], 1);
+    box(beaconPivot, 0, 0, 0, 0.13, 0.13, 0.48, [1.0,0.35,0.05], 1);
+}
+
+// ============================================================
+// PARENT OBJECT – one car chassis/body made from cubes
+// Each car has its own parent matrix and local pivot.
+// ============================================================
+function drawParentCar(parentMatrix, color) {
+    // Main chassis body – parent object
+    box(parentMatrix, 0, 0.18, 0, 1.18, 0.34, 0.82, color, parentAlpha);
+
+    // Front hood and raised driver section (part of the chassis)
+    box(parentMatrix, 0, 0.38, 0.23, 0.68, 0.18, 0.34,
+        [0.88,0.91,0.95], parentAlpha);
+
+    // Raised driver's cabin and dark windscreen
+    box(parentMatrix, 0, 0.49, -0.10, 0.55, 0.30, 0.42,
+        [0.22,0.30,0.38], parentAlpha);
+    box(parentMatrix, 0, 0.51, 0.13, 0.43, 0.19, 0.035,
+        [0.70,0.86,0.96], parentAlpha);
+
+    // Front and rear bumpers make the car outline easier to see
+    box(parentMatrix, 0, 0.16, 0.47, 1.05, 0.13, 0.12,
+        [0.16,0.16,0.18], parentAlpha);
+    box(parentMatrix, 0, 0.16, -0.47, 1.05, 0.13, 0.12,
+        [0.16,0.16,0.18], parentAlpha);
+
+    // Four dark wheels
+    const wheelColor = [0.10,0.10,0.12];
+    box(parentMatrix, -0.42, 0.02,  0.36, 0.22,0.22,0.18, wheelColor, parentAlpha);
+    box(parentMatrix,  0.42, 0.02,  0.36, 0.22,0.22,0.18, wheelColor, parentAlpha);
+    box(parentMatrix, -0.42, 0.02, -0.36, 0.22,0.22,0.18, wheelColor, parentAlpha);
+    box(parentMatrix,  0.42, 0.02, -0.36, 0.22,0.22,0.18, wheelColor, parentAlpha);
+}
+
+// ============================================================
+// DRAW ALL MEMBER 3 CARS
+// Parent path/rotation is separate from child spin.
+// ============================================================
+function drawBumperCars() {
+    cars.forEach((car, index) => {
+        const pathAngle = parentTime * 0.48 * car.direction + car.phase;
+        const x = Math.cos(pathAngle) * car.radius;
+        const z = Math.sin(pathAngle) * car.radius;
+
+        // Rotate the complete Member 3 group around the arena centre.
+        // This makes X/Y mouse dragging clearly visible while leaving
+        // the arena and all other members unchanged.
+        const member3Rotation = multiply(
+            rotationX(dragRotationX),
+            rotationY(dragRotationY)
+        );
+
+        let parentMatrix = multiply(
+            member3Rotation,
+            translation(x, 0, z)
+        );
+        parentMatrix = multiply(parentMatrix, rotationY(-pathAngle));
+        parentMatrix = multiply(parentMatrix, scaling(1.22, 1.22, 1.22));
+
+        drawParentCar(parentMatrix, parentColors[index]);
+
+        // Child follows parent movement but has its own local animation.
+        drawChild(parentMatrix, childTime + index * 0.35);
+    });
+}
+
+// ============================================================
+// MAIN RENDER LOOP
+// ============================================================
+function render(timestamp) {
+    const delta = lastFrame === 0 ? 0 : Math.min((timestamp - lastFrame) / 1000, 0.05);
+    lastFrame = timestamp;
+
+    if (parentRunning) parentTime += delta * parentSpeed;
+    if (childRunning) childTime += delta * childSpeed;
+
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0.96, 0.96, 0.96, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    drawArena();
+    drawBumperCars();
+
+    requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+
+// ============================================================
+// PARENT BUTTONS – start, stop, reset rotation and color
+// ============================================================
+document.getElementById("parentStart").addEventListener("click", () => {
+    parentRunning = true;
+    updateStatus();
+});
+document.getElementById("parentStop").addEventListener("click", () => {
+    parentRunning = false;
+    updateStatus();
+});
+document.getElementById("resetRotation").addEventListener("click", () => {
+    // Restore Member 3's group orientation to its original X/Y angles.
+    dragRotationX = 0;
+    dragRotationY = 0;
+    document.getElementById("status").textContent =
+        "Parent: " + (parentRunning ? "Running" : "Stopped") +
+        " | Child: " + (childRunning ? "Running" : "Stopped") +
+        " | X/Y rotation reset";
+});
+document.getElementById("changeParentColor").addEventListener("click", () => {
+    const changed = [
+        [0.72,0.12,0.72],
+        [0.08,0.68,0.72],
+        [0.95,0.35,0.08],
+        [0.30,0.34,0.40]
+    ];
+    changed.forEach((c, i) => parentColors[i] = [...c]);
+    parentColorChanged = true;
+    // Parent alpha is retained and applied to the changed RGBA color too.
+});
+document.getElementById("revertParentColor").addEventListener("click", () => {
+    originalParentColors.forEach((c, i) => parentColors[i] = [...c]);
+    parentColorChanged = false;
+});
+
+// ============================================================
+// CHILD BUTTONS – independently control ring/beacon animation
+// ============================================================
+document.getElementById("childStart").addEventListener("click", () => {
+    childRunning = true;
+    updateStatus();
+});
+document.getElementById("childStop").addEventListener("click", () => {
+    childRunning = false;
+    updateStatus();
+});
+document.getElementById("changeChildColor").addEventListener("click", () => {
+    childColor = [0.05, 0.68, 0.78];
+    childColorChanged = true;
+});
+document.getElementById("revertChildColor").addEventListener("click", () => {
+    childColor = [...originalChildColor];
+    childColorChanged = false;
+});
+
+// ============================================================
+// SPEED AND ALPHA SLIDERS
+// ============================================================
+document.getElementById("parentSpeed").addEventListener("input", function() {
+    parentSpeed = Number(this.value);
+    document.getElementById("parentSpeedValue").textContent = parentSpeed.toFixed(1);
+});
+document.getElementById("childSpeed").addEventListener("input", function() {
+    childSpeed = Number(this.value);
+    document.getElementById("childSpeedValue").textContent = childSpeed.toFixed(1);
+});
+document.getElementById("parentAlpha").addEventListener("input", function() {
+    parentAlpha = Number(this.value);
+    document.getElementById("parentAlphaValue").textContent = parentAlpha.toFixed(1);
+});
+
+// ============================================================
+// MOUSE DRAG – rotate parent objects on X and Y axes only
+// Child local spin and arena remain independent.
+// ============================================================
+let dragging = false;
+let previousX = 0;
+let previousY = 0;
+
+canvas.addEventListener("pointerdown", event => {
+    dragging = true;
+    previousX = event.clientX;
+    previousY = event.clientY;
+    canvas.setPointerCapture(event.pointerId);
+});
+canvas.addEventListener("pointermove", event => {
+    if (!dragging) return;
+    const dx = event.clientX - previousX;
+    const dy = event.clientY - previousY;
+    dragRotationY += dx * 0.01;
+    dragRotationX += dy * 0.01;
+    previousX = event.clientX;
+    previousY = event.clientY;
+});
+canvas.addEventListener("pointerup", () => dragging = false);
+canvas.addEventListener("pointercancel", () => dragging = false);
+
+// ============================================================
+// STATUS TEXT
+// ============================================================
+function updateStatus() {
+    document.getElementById("status").textContent =
+        "Parent: " + (parentRunning ? "Running" : "Stopped") +
+        " | Child: " + (childRunning ? "Running" : "Stopped");
+}
+</script>
+</body>
+</html>
