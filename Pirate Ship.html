@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>BCM2133 Mini Project - Theme Park</title>
+
+    <!-- Vertex shader: positions every corner of the cube -->
+    <script id="vertex-shader" type="x-shader/x-vertex">
+        attribute vec3 aPosition;
+        attribute vec3 aNormal;
+        uniform mat4 uModel;        // position, rotation and size of the cube
+        uniform mat4 uView;         // camera
+        uniform mat4 uProjection;   // perspective
+        varying vec3 vNormal;
+
+        void main() {
+            gl_Position = uProjection * uView * uModel * vec4(aPosition, 1.0);
+            vNormal = mat3(uModel) * aNormal;   // rotate the normal with the cube
+        }
+    </script>
+
+    <!-- Fragment shader: colors every pixel -->
+    <script id="fragment-shader" type="x-shader/x-fragment">
+        precision mediump float;
+        uniform vec4 uColor;        // RGBA color
+        varying vec3 vNormal;
+
+        void main() {
+            // Simple lighting: faces pointing to the light are brighter
+            vec3 lightDirection = normalize(vec3(0.4, 0.8, 0.9));
+            float light = 0.5 + 0.5 * max(dot(normalize(vNormal), lightDirection), 0.0);
+            gl_FragColor = vec4(uColor.rgb * light, uColor.a);
+        }
+    </script>
+
+    <style>
+        .sceneLabel {
+            background-color: #e1e1e1;
+            padding: 7px 10px 7px 10px;
+            margin: 7px 5px 0px 5px;
+            font-size: 0.9em;
+            font-weight: bold;
+            -webkit-border-radius: 5px;
+            display: inline-block;
+            width: auto;
+        }
+        .objLabel {
+            background-color: #e1e1e1;
+            padding: 7px 10px 7px 10px;
+            margin: 5px 5px 15px 5px;
+            font-size: 0.8em;
+            font-weight: bold;
+            -webkit-border-radius: 5px;
+            display: inline-block;
+            width: auto;
+        }
+        td { font-size: 0.9em; }
+    </style>
+</head>
+
+<body style="font-family: Arial, Helvetica, sans-serif; text-align: center; font-size: 0.9em;">
+    <div style="padding: 10px 0px 5px 0px;">
+        <div style="padding-bottom:7px;">Drag mouse inside canvas to rotate ALL OBJECTS on x-axis and y-axis</div>
+        <input type="button" id="resetBtn" value="Reset rotation" onclick="resetRotation()">
+        <br><div class="sceneLabel">Theme Park</div>
+    </div>
+    <canvas id="glCanvas" width="640" height="480"></canvas>
+    <table width="640" cellpadding="0" cellspacing="5" border="0" align="center">
+        <tr><td colspan="2" align="center" style="padding: 5px;">
+            <b>CAMERA &amp; PROJECTION</b>&nbsp;&nbsp;
+            <input type="button" id="resetCamBtn" value="Reset camera" onclick="resetCamera()">
+        </td></tr>
+        <tr>
+            <td width="30%" align="right">Field of view: <span id="c1Label">45&deg;</span></td>
+            <td><input oninput="changeC1value()" id="c1Value" type="range" min="10" max="150" value="45" style="width: 100%"></td>
+        </tr>
+        <tr>
+            <td align="right">Rotate-x (camera): <span id="c2Label">40&deg;</span></td>
+            <td><input oninput="changeC2value()" id="c2Value" type="range" min="0" max="100" value="40" style="width: 100%"></td>
+        </tr>
+        <tr>
+            <td align="right">z-Position (camera): <span id="c3Label">30</span></td>
+            <td><input oninput="changeC3value()" id="c3Value" type="range" min="5" max="100" value="30" style="width: 100%"></td>
+        </tr>
+        <tr><td colspan="2"><hr></td></tr>
+    </table>
+    <div><b>OBJECT TRANSFORMATION &amp; COLOR</b></div>
+    <table width="640" cellpadding="0" cellspacing="5" border="0" align="center">
+        <tr>
+            <td align="center">
+                <div class="objLabel">Ferris Wheel</div><br>
+                <input type="button" id="stopParent1" value="Stop Parent 1" onclick="stopParent1()" style="margin-bottom: 5px;">
+                &nbsp;[ <span id="sP1Label">1</span> ]
+                <br><input oninput="speedParent1()" id="speedParent1" type="range" min="1" max="10" value="1" style="width: 80%">
+                <hr width="80%">
+                <input type="button" id="stopChild1" value="Stop Child 1" onclick="stopChild1()" style="margin-bottom: 5px;">
+                &nbsp;[ <span id="sC1Label">30</span> ]
+                <br><input oninput="speedChild1()" id="speedChild1" type="range" min="1" max="100" value="30" style="width: 80%">
+                <hr width="80%">
+                RGB[A: <span id="aP1Label">1.0</span>]&nbsp;
+                <input type="button" id="colorParent1" value="Parent 1" onclick="colorParent1()" style="margin-bottom: 5px;">
+                <input type="button" id="colorChild1" value="Child 1" onclick="colorChild1()" style="margin-bottom: 5px;">
+                <br><input oninput="alphaParent1()" id="alphaParent1" type="range" min="0" max="10" value="10" style="width: 80%">
+            </td>
+            <td align="center">
+                <div class="objLabel">CD25092 DAMIA: PIRATE SHIP</div><br>
+                <input type="button" id="stopParent2" value="Stop Parent 2" onclick="stopParent2()" style="margin-bottom: 5px;">
+                &nbsp;[ <span id="sP2Label">1</span> ]
+                <br><input oninput="speedParent2()" id="speedParent2" type="range" min="1" max="10" value="1" style="width: 80%">
+                <hr width="80%">
+                <input type="button" id="stopChild2" value="Stop Child 2" onclick="stopChild2()" style="margin-bottom: 5px;">
+                &nbsp;[ <span id="sC2Label">1</span> ]
+                <br><input oninput="speedChild2()" id="speedChild2" type="range" min="1" max="10" value="1" style="width: 80%">
+                <hr width="80%">
+                RGB[A: <span id="aP2Label">1.0</span>]&nbsp;
+                <input type="button" id="colorParent2" value="Parent 2" onclick="colorParent2()" style="margin-bottom: 5px;">
+                <input type="button" id="colorChild2" value="Child 2" onclick="colorChild2()" style="margin-bottom: 5px;">
+                <br><input oninput="alphaParent2()" id="alphaParent2" type="range" min="0" max="10" value="10" style="width: 80%">
+            </td>
+            <td align="center">
+                <div class="objLabel">Bumper Cars</div><br>
+                <input type="button" id="stopParent3" value="Stop Parent 3" onclick="stopParent3()" style="margin-bottom: 5px;">
+                &nbsp;[ <span id="sP3Label">1</span> ]
+                <br><input oninput="speedParent3()" id="speedParent3" type="range" min="1" max="10" value="1" style="width: 80%">
+                <hr width="80%">
+                <input type="button" id="stopChild3" value="Stop Child 3" onclick="stopChild3()" style="margin-bottom: 5px;">
+                &nbsp;[ <span id="sC3Label">1</span> ]
+                <br><input oninput="speedChild3()" id="speedChild3" type="range" min="1" max="10" value="1" style="width: 80%">
+                <hr width="80%">
+                RGB[A: <span id="aP3Label">1.0</span>]&nbsp;
+                <input type="button" id="colorParent3" value="Parent 3" onclick="colorParent3()" style="margin-bottom: 5px;">
+                <input type="button" id="colorChild3" value="Child 3" onclick="colorChild3()" style="margin-bottom: 5px;">
+                <br><input oninput="alphaParent3()" id="alphaParent3" type="range" min="0" max="10" value="10" style="width: 80%">
+            </td>
+            <td align="center">
+                <div class="objLabel">Carousel</div><br>
+                <input type="button" id="stopParent4" value="Stop Parent 4" onclick="stopParent4()" style="margin-bottom: 5px;">
+                &nbsp;[ <span id="sP4Label">1</span> ]
+                <br><input oninput="speedParent4()" id="speedParent4" type="range" min="1" max="10" value="1" style="width: 80%">
+                <hr width="80%">
+                <input type="button" id="stopChild4" value="Stop Child 4" onclick="stopChild4()" style="margin-bottom: 5px;">
+                &nbsp;[ <span id="sC4Label">1</span> ]
+                <br><input oninput="speedChild4()" id="speedChild4" type="range" min="1" max="10" value="1" style="width: 80%">
+                <hr width="80%">
+                RGB[A: <span id="aP4Label">1.0</span>]&nbsp;
+                <input type="button" id="colorParent4" value="Parent 4" onclick="colorParent4()" style="margin-bottom: 5px;">
+                <input type="button" id="colorChild4" value="Child 4" onclick="colorChild4()" style="margin-bottom: 5px;">
+                <br><input oninput="alphaParent4()" id="alphaParent4" type="range" min="0" max="10" value="10" style="width: 80%">
+            </td>
+        </tr>
+    </table>
+
+    <script>
+// Theme Park Pirate Ship made only from cubes
+// Parent: support A-frame stand, axle, rails, and swinging struts
+// Child : pirate ship boat hull, trim, windows, seats, and flags
+
+// ---------------------------------------------------------------
+// VARIABLES
+// ---------------------------------------------------------------
+let sceneRotX = 0, sceneRotY = 0, sceneRotZ = 0;   // changed by mouse drag
+let camFov = 45, camRotX = 40, camZ = 30;    // changed by camera sliders
+
+const memberState = {
+    1: { pRun: true, cRun: true, pSpeed: 1, cSpeed: 30, pAngle: 0, cAngle: 0, alpha: 1.0, pAlt: false, cAlt: false },
+    2: { pRun: true, cRun: true, pSpeed: 1, cSpeed: 1,  pAngle: 0, cAngle: 0, alpha: 1.0, pAlt: false, cAlt: false },
+    3: { pRun: true, cRun: true, pSpeed: 1, cSpeed: 1,  pAngle: 0, cAngle: 0, alpha: 1.0, pAlt: false, cAlt: false },
+    4: { pRun: true, cRun: true, pSpeed: 1, cSpeed: 1,  pAngle: 0, cAngle: 0, alpha: 1.0, pAlt: false, cAlt: false },
+};
+
+// Colors (red, green, blue)
+const GRASS_COLOR     = [0.34, 0.62, 0.30];
+const PATH_COLOR      = [0.86, 0.82, 0.72];
+const TRUNK_COLOR     = [0.44, 0.26, 0.13];
+const FOLIAGE_COLOR   = [0.16, 0.58, 0.25];
+const ARCH_RED_COLOR  = [0.86, 0.22, 0.28];
+const ARCH_BLUE_COLOR = [0.20, 0.52, 0.88];
+const STAND_COLOR     = [0.90, 0.72, 0.24];
+const STAND_ALT_COLOR = [0.25, 0.42, 0.72];
+const HULL_COLOR      = [0.54, 0.25, 0.12];
+const HULL_ALT_COLOR  = [0.85, 0.18, 0.22];
+const TRIM_COLOR      = [0.98, 0.80, 0.22];
+const FLAG_COLOR      = [0.88, 0.16, 0.22];
+
+// ---------------------------------------------------------------
+// WEBGL SETUP
+// ---------------------------------------------------------------
+const canvas = document.getElementById("glCanvas");
+const gl = canvas.getContext("webgl", { alpha: false }) || canvas.getContext("experimental-webgl", { alpha: false });
+if (!gl) {
+    alert("Unable to initialize WebGL.");
+}
+gl.viewport(0, 0, canvas.width, canvas.height);
+
+function createShader(type, id) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, document.getElementById(id).textContent);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const msg = gl.getShaderInfoLog(shader);
+        console.error(msg);
+        alert("Shader error (" + id + "): " + msg);
+        return null;
+    }
+    return shader;
+}
+
+const program = gl.createProgram();
+const vs = createShader(gl.VERTEX_SHADER, "vertex-shader");
+const fs = createShader(gl.FRAGMENT_SHADER, "fragment-shader");
+gl.attachShader(program, vs);
+gl.attachShader(program, fs);
+gl.linkProgram(program);
+if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    const msg = gl.getProgramInfoLog(program);
+    console.error(msg);
+    alert("Program link error: " + msg);
+}
+gl.useProgram(program);
+
+const uModel      = gl.getUniformLocation(program, "uModel");
+const uView       = gl.getUniformLocation(program, "uView");
+const uProjection = gl.getUniformLocation(program, "uProjection");
+const uColor      = gl.getUniformLocation(program, "uColor");
+
+// ---------------------------------------------------------------
+// CUBE DATA (one cube, used for every part)
+// ---------------------------------------------------------------
+const vertices = new Float32Array([
+    // front
+    -1, -1,  1,   0,  0,  1,
+     1, -1,  1,   0,  0,  1,
+     1,  1,  1,   0,  0,  1,
+    -1,  1,  1,   0,  0,  1,
+    // back
+    -1, -1, -1,   0,  0, -1,
+    -1,  1, -1,   0,  0, -1,
+     1,  1, -1,   0,  0, -1,
+     1, -1, -1,   0,  0, -1,
+    // top
+    -1,  1, -1,   0,  1,  0,
+    -1,  1,  1,   0,  1,  0,
+     1,  1,  1,   0,  1,  0,
+     1,  1, -1,   0,  1,  0,
+    // bottom
+    -1, -1, -1,   0, -1,  0,
+     1, -1, -1,   0, -1,  0,
+     1, -1,  1,   0, -1,  0,
+    -1, -1,  1,   0, -1,  0,
+    // right
+     1, -1, -1,   1,  0,  0,
+     1,  1, -1,   1,  0,  0,
+     1,  1,  1,   1,  0,  0,
+     1, -1,  1,   1,  0,  0,
+    // left
+    -1, -1, -1,  -1,  0,  0,
+    -1, -1,  1,  -1,  0,  0,
+    -1,  1,  1,  -1,  0,  0,
+    -1,  1, -1,  -1,  0,  0
+]);
+
+const indices = new Uint16Array([
+     0,  1,  2,   0,  2,  3,   // front
+     4,  5,  6,   4,  6,  7,   // back
+     8,  9, 10,   8, 10, 11,   // top
+    12, 13, 14,  12, 14, 15,   // bottom
+    16, 17, 18,  16, 18, 19,   // right
+    20, 21, 22,  20, 22, 23    // left
+]);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+
+const aPosition = gl.getAttribLocation(program, "aPosition");
+const aNormal   = gl.getAttribLocation(program, "aNormal");
+gl.enableVertexAttribArray(aPosition);
+gl.enableVertexAttribArray(aNormal);
+gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 24, 0);
+gl.vertexAttribPointer(aNormal,   3, gl.FLOAT, false, 24, 12);
+
+// ---------------------------------------------------------------
+// MATRIX FUNCTIONS (angles are in radians)
+// ---------------------------------------------------------------
+function identity() {
+    return [1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1];
+}
+
+function multiply(a, b) {
+    const result = [];
+    for (let col = 0; col < 4; col++) {
+        for (let row = 0; row < 4; row++) {
+            let sum = 0;
+            for (let i = 0; i < 4; i++) {
+                sum += a[i * 4 + row] * b[col * 4 + i];
+            }
+            result.push(sum);
+        }
+    }
+    return result;
+}
+
+function translate(m, x, y, z) {
+    return multiply(m, [1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  x, y, z, 1]);
+}
+
+function scale(m, x, y, z) {
+    return multiply(m, [x, 0, 0, 0,  0, y, 0, 0,  0, 0, z, 0,  0, 0, 0, 1]);
+}
+
+function rotateX(m, angle) {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    return multiply(m, [1, 0, 0, 0,  0, c, s, 0,  0, -s, c, 0,  0, 0, 0, 1]);
+}
+
+function rotateY(m, angle) {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    return multiply(m, [c, 0, -s, 0,  0, 1, 0, 0,  s, 0, c, 0,  0, 0, 0, 1]);
+}
+
+function rotateZ(m, angle) {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    return multiply(m, [c, s, 0, 0,  -s, c, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1]);
+}
+
+function perspective(fov, aspect, near, far) {
+    const f = 1 / Math.tan(fov / 2);
+    return [f / aspect, 0, 0, 0,  0, f, 0, 0,
+            0, 0, (far + near) / (near - far), -1,
+            0, 0, 2 * far * near / (near - far), 0];
+}
+
+// ---------------------------------------------------------------
+// DRAWING
+// ---------------------------------------------------------------
+function drawCube(matrix, sx, sy, sz, color, alpha) {
+    gl.uniformMatrix4fv(uModel, false, scale(matrix, sx, sy, sz));
+    gl.uniform4f(uColor, color[0], color[1], color[2], alpha);
+    gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0);
+}
+
+function drawParkEntranceAndTrees(rootMatrix) {
+    drawCube(rootMatrix, 10, 0.1, 10, GRASS_COLOR, 1);
+    drawCube(translate(rootMatrix, 0, 0.14, 1.3), 1.1, 0.04, 7.5, PATH_COLOR, 1);
+
+    drawCube(translate(rootMatrix, -2.1, 1.4, 8.8), 0.42, 1.4, 0.42, ARCH_RED_COLOR, 1);
+    drawCube(translate(rootMatrix,  2.1, 1.4, 8.8), 0.42, 1.4, 0.42, ARCH_BLUE_COLOR, 1);
+    drawCube(translate(rootMatrix,  0.0, 3.0, 8.8), 2.7,  0.36, 0.52, TRIM_COLOR, 1);
+
+    const treeSpots = [
+        [-8.6, -8.4, 0.90],
+        [ 8.6, -8.4, 0.90],
+        [-8.6,  8.2, 0.82],
+        [ 8.6,  8.2, 0.82],
+    ];
+    for (const [tx, tz, sc] of treeSpots) {
+        drawCube(translate(rootMatrix, tx, 0.75 * sc, tz), 0.28 * sc, 0.75 * sc, 0.28 * sc, TRUNK_COLOR, 1);
+        drawCube(translate(rootMatrix, tx, 1.95 * sc, tz), 0.95 * sc, 0.72 * sc, 0.95 * sc, FOLIAGE_COLOR, 1);
+    }
+}
+
+// Pirate Ship ride (Parent = A-frame stand, axle, struts; Child = boat hull)
+function drawPirateShipRide(rootMatrix) {
+    const st = memberState[2];
+    const pirateShipSwing = Math.sin(st.pAngle) * 0.48;   // Parent pivot swing
+    const hullTilt        = Math.sin(st.cAngle) * 0.14;   // Child boat tilt
+
+    const standColor = st.pAlt ? STAND_ALT_COLOR : STAND_COLOR;
+    const hullColor  = st.cAlt ? HULL_ALT_COLOR  : HULL_COLOR;
+
+    // Dim RGB and fade alpha for BOTH Parent and Child as the RGBA slider decreases
+    const dim = (color) => [color[0] * st.alpha, color[1] * st.alpha, color[2] * st.alpha];
+    const shipHullDim  = dim(hullColor);
+    const shipStandDim = dim(standColor);
+    const shipTrimDim  = dim(TRIM_COLOR);
+    const shipFlagDim  = dim(FLAG_COLOR);
+    const shipPathDim  = dim(PATH_COLOR);
+
+    // Position the ride on the theme park base plate
+    let rideRoot = translate(rootMatrix, 0.0, 0.15, -6.2);
+    rideRoot = scale(rideRoot, 1.05, 1.15, 1.05);
+
+    // Ground platform and steps
+    drawCube(translate(rideRoot, 0.0, 0.25, 0.0), 4.6, 0.25, 2.3, shipPathDim, st.alpha);
+    for (let s = 0; s < 3; s++) {
+        drawCube(translate(rideRoot, 0.0, 0.08 + s * 0.16, 2.95 - s * 0.35), 1.2, 0.08, 0.22, shipPathDim, st.alpha);
+    }
+
+    // Hierarchical Parent pivot (axle at [0, 6.35, 0])
+    const parentMatrix = rotateZ(translate(rideRoot, 0.0, 6.35, 0.0), pirateShipSwing);
+
+    // Hierarchical Child object: inherits parentMatrix, adds local hullTilt
+    const boatMatrix = rotateZ(translate(parentMatrix, 0.0, -3.95, 0.0), hullTilt);
+
+    // Child boat (hull, poles, flags, trim, windows, seats)
+    drawCube(translate(boatMatrix, 0.0, -0.55, 0.0), 2.2, 0.25, 0.85, shipHullDim, st.alpha);
+    drawCube(boatMatrix, 3.1, 0.45, 1.05, shipHullDim, st.alpha);
+
+    for (const dir of [-1, 1]) {
+        const endLow = rotateZ(translate(boatMatrix, dir * 3.35, 0.35, 0.0), dir * -0.45);
+        drawCube(endLow, 0.7, 0.38, 0.9, shipHullDim, st.alpha);
+
+        const endTip = rotateZ(translate(boatMatrix, dir * 4.0, 0.95, 0.0), dir * -0.85);
+        drawCube(endTip, 0.55, 0.28, 0.65, shipHullDim, st.alpha);
+
+        drawCube(translate(boatMatrix, dir * 4.2,  1.65, 0.0), 0.08, 0.75, 0.08, shipStandDim, st.alpha);
+        drawCube(translate(boatMatrix, dir * 4.65, 2.05, 0.0), 0.42, 0.26, 0.06, shipFlagDim, st.alpha);
+    }
+
+    // Gold top trim
+    drawCube(translate(boatMatrix, 0.0, 0.52, 0.0), 3.2, 0.1, 1.12, shipTrimDim, st.alpha);
+
+    // Side windows
+    for (const zWin of [-1.08, 1.08]) {
+        for (let w = -1.8; w <= 1.8; w += 1.2) {
+            drawCube(translate(boatMatrix, w, 0.0, zWin), 0.22, 0.22, 0.05, shipTrimDim, st.alpha);
+        }
+    }
+
+    // Seats inside the boat
+    for (let b = -1.6; b <= 1.6; b += 1.05) {
+        drawCube(translate(boatMatrix, b, 0.68, 0.0), 0.22, 0.24, 0.78, shipPathDim, st.alpha);
+    }
+
+    // Parent stand, rails, steps, axle, and swinging struts
+    gl.depthMask(st.alpha >= 0.99);
+
+    for (const rx of [-1.25, 1.25]) {
+        const rail = rotateX(translate(rideRoot, rx, 0.45, 2.6), 0.42);
+        drawCube(rail, 0.08, 0.1, 0.72, shipStandDim, st.alpha);
+    }
+
+    const steps = 10;
+    for (const zSide of [-1.55, 1.55]) {
+        for (const xDir of [-1, 1]) {
+            for (let i = 0; i < steps; i++) {
+                const t = i / (steps - 1);
+                const x = xDir * (3.9 * (1 - t) + 0.55 * t);
+                const y = 0.7 + t * 5.2;
+                drawCube(translate(rideRoot, x, y, zSide), 0.28, 0.28, 0.28, shipStandDim, st.alpha);
+            }
+        }
+        drawCube(translate(rideRoot, 0.0, 6.35, zSide), 0.75, 0.75, 0.35, shipStandDim, st.alpha);
+    }
+
+    // Swinging axle and struts
+    drawCube(parentMatrix, 0.32, 0.32, 1.9, shipStandDim, st.alpha);
+    for (const zOff of [-0.72, 0.72]) {
+        for (const dir of [-1, 1]) {
+            const strut = rotateZ(translate(parentMatrix, dir * 1.15, -2.0, zOff), dir * 0.52);
+            drawCube(strut, 0.11, 2.35, 0.11, shipStandDim, st.alpha);
+        }
+    }
+
+    gl.depthMask(true);
+}
+
+function drawScene() {
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    const safeFov = Math.max(10, Math.min(170, camFov));
+    const aspect = canvas.width / canvas.height;
+    gl.uniformMatrix4fv(uProjection, false, perspective(safeFov * Math.PI / 180, aspect, 0.1, 200.0));
+
+    let view = translate(identity(), 0, -1, -camZ);
+    view = rotateX(view, camRotX * Math.PI / 180);
+    gl.uniformMatrix4fv(uView, false, view);
+
+    let rootMatrix = rotateX(identity(), sceneRotX);
+    rootMatrix = rotateY(rootMatrix, sceneRotY);
+    rootMatrix = rotateZ(rootMatrix, sceneRotZ);
+
+    drawParkEntranceAndTrees(rootMatrix);
+    drawPirateShipRide(rootMatrix);
+}
+
+// ---------------------------------------------------------------
+// ANIMATION
+// ---------------------------------------------------------------
+let lastTime = 0;
+
+function animate(time) {
+    const dt = lastTime ? Math.min((time - lastTime) / 1000, 0.05) : 0;
+    lastTime = time;
+
+    for (const m of [1, 2, 3, 4]) {
+        const s = memberState[m];
+        if (s.pRun) s.pAngle += dt * 1.4 * s.pSpeed;
+        if (s.cRun) s.cAngle += dt * 2.6 * s.cSpeed;
+    }
+
+    drawScene();
+    requestAnimationFrame(animate);
+}
+
+// ---------------------------------------------------------------
+// MOUSE DRAG ROTATION
+// ---------------------------------------------------------------
+let prevx, prevy;
+let dragging = false;
+
+canvas.addEventListener("mousedown", doMouseDown, false);
+
+function doMouseDown(evt) {
+    if (dragging) return;
+    dragging = true;
+    document.addEventListener("mousemove", doMouseDrag, false);
+    document.addEventListener("mouseup", doMouseUp, false);
+    const box = canvas.getBoundingClientRect();
+    prevx = window.pageXOffset + evt.clientX - box.left;
+    prevy = window.pageYOffset + evt.clientY - box.top;
+}
+
+function doMouseDrag(evt) {
+    if (!dragging) return;
+    const box = canvas.getBoundingClientRect();
+    const x = window.pageXOffset + evt.clientX - box.left;
+    const y = window.pageYOffset + evt.clientY - box.top;
+    const diffy = (prevx - x) * 0.01;
+    const diffx = (prevy - y) * 0.01;
+    prevx = x; prevy = y;
+    sceneRotX -= diffx;
+    sceneRotY -= diffy;
+}
+
+function doMouseUp() {
+    if (dragging) {
+        document.removeEventListener("mousemove", doMouseDrag, false);
+        document.removeEventListener("mouseup", doMouseUp, false);
+        dragging = false;
+    }
+}
+
+function resetRotation() {
+    sceneRotX = 0; sceneRotY = 0; sceneRotZ = 0;
+}
+
+// ---------------------------------------------------------------
+// BUTTONS AND SLIDERS
+// ---------------------------------------------------------------
+function resetCamera() {
+    camFov = 45; camRotX = 40; camZ = 30;
+    document.getElementById("c1Value").value = 45;
+    document.getElementById("c2Value").value = 40;
+    document.getElementById("c3Value").value = 30;
+    document.getElementById("c1Label").innerHTML = "45&deg;";
+    document.getElementById("c2Label").innerHTML = "40&deg;";
+    document.getElementById("c3Label").textContent = "30";
+}
+function changeC1value() {
+    camFov = +document.getElementById("c1Value").value;
+    document.getElementById("c1Label").innerHTML = camFov + "&deg;";
+}
+function changeC2value() {
+    camRotX = +document.getElementById("c2Value").value;
+    document.getElementById("c2Label").textContent = camRotX + "°";
+}
+function changeC3value() {
+    camZ = +document.getElementById("c3Value").value;
+    document.getElementById("c3Label").textContent = camZ;
+}
+
+function stopParent1() {
+    const s = memberState[1]; s.pRun = !s.pRun;
+    document.getElementById("stopParent1").value = s.pRun ? "Stop Parent 1" : "Start Parent 1";
+    document.getElementById("sP1Label").textContent = s.pRun ? s.pSpeed : "0";
+}
+function speedParent1() {
+    const v = +document.getElementById("speedParent1").value;
+    memberState[1].pSpeed = v;
+    if (memberState[1].pRun) document.getElementById("sP1Label").textContent = v;
+}
+function stopChild1() {
+    const s = memberState[1]; s.cRun = !s.cRun;
+    document.getElementById("stopChild1").value = s.cRun ? "Stop Child 1" : "Start Child 1";
+    document.getElementById("sC1Label").textContent = s.cRun ? s.cSpeed : "0";
+}
+function speedChild1() {
+    const v = +document.getElementById("speedChild1").value;
+    memberState[1].cSpeed = v;
+    if (memberState[1].cRun) document.getElementById("sC1Label").textContent = v;
+}
+function colorParent1() { memberState[1].pAlt = !memberState[1].pAlt; }
+function colorChild1()  { memberState[1].cAlt = !memberState[1].cAlt; }
+function alphaParent1() {
+    const a = +document.getElementById("alphaParent1").value / 10;
+    memberState[1].alpha = a;
+    document.getElementById("aP1Label").textContent = a.toFixed(1);
+}
+
+function stopParent2() {
+    const s = memberState[2]; s.pRun = !s.pRun;
+    document.getElementById("stopParent2").value = s.pRun ? "Stop Parent 2" : "Start Parent 2";
+    document.getElementById("sP2Label").textContent = s.pRun ? s.pSpeed : "0";
+}
+function speedParent2() {
+    const v = +document.getElementById("speedParent2").value;
+    memberState[2].pSpeed = v;
+    if (memberState[2].pRun) document.getElementById("sP2Label").textContent = v;
+}
+function stopChild2() {
+    const s = memberState[2]; s.cRun = !s.cRun;
+    document.getElementById("stopChild2").value = s.cRun ? "Stop Child 2" : "Start Child 2";
+    document.getElementById("sC2Label").textContent = s.cRun ? s.cSpeed : "0";
+}
+function speedChild2() {
+    const v = +document.getElementById("speedChild2").value;
+    memberState[2].cSpeed = v;
+    if (memberState[2].cRun) document.getElementById("sC2Label").textContent = v;
+}
+function colorParent2() { memberState[2].pAlt = !memberState[2].pAlt; }
+function colorChild2()  { memberState[2].cAlt = !memberState[2].cAlt; }
+function alphaParent2() {
+    const a = +document.getElementById("alphaParent2").value / 10;
+    memberState[2].alpha = a;
+    document.getElementById("aP2Label").textContent = a.toFixed(1);
+}
+
+function stopParent3() {
+    const s = memberState[3]; s.pRun = !s.pRun;
+    document.getElementById("stopParent3").value = s.pRun ? "Stop Parent 3" : "Start Parent 3";
+    document.getElementById("sP3Label").textContent = s.pRun ? s.pSpeed : "0";
+}
+function speedParent3() {
+    const v = +document.getElementById("speedParent3").value;
+    memberState[3].pSpeed = v;
+    if (memberState[3].pRun) document.getElementById("sP3Label").textContent = v;
+}
+function stopChild3() {
+    const s = memberState[3]; s.cRun = !s.cRun;
+    document.getElementById("stopChild3").value = s.cRun ? "Stop Child 3" : "Start Child 3";
+    document.getElementById("sC3Label").textContent = s.cRun ? s.cSpeed : "0";
+}
+function speedChild3() {
+    const v = +document.getElementById("speedChild3").value;
+    memberState[3].cSpeed = v;
+    if (memberState[3].cRun) document.getElementById("sC3Label").textContent = v;
+}
+function colorParent3() { memberState[3].pAlt = !memberState[3].pAlt; }
+function colorChild3()  { memberState[3].cAlt = !memberState[3].cAlt; }
+function alphaParent3() {
+    const a = +document.getElementById("alphaParent3").value / 10;
+    memberState[3].alpha = a;
+    document.getElementById("aP3Label").textContent = a.toFixed(1);
+}
+
+function stopParent4() {
+    const s = memberState[4]; s.pRun = !s.pRun;
+    document.getElementById("stopParent4").value = s.pRun ? "Stop Parent 4" : "Start Parent 4";
+    document.getElementById("sP4Label").textContent = s.pRun ? s.pSpeed : "0";
+}
+function speedParent4() {
+    const v = +document.getElementById("speedParent4").value;
+    memberState[4].pSpeed = v;
+    if (memberState[4].pRun) document.getElementById("sP4Label").textContent = v;
+}
+function stopChild4() {
+    const s = memberState[4]; s.cRun = !s.cRun;
+    document.getElementById("stopChild4").value = s.cRun ? "Stop Child 4" : "Start Child 4";
+    document.getElementById("sC4Label").textContent = s.cRun ? s.cSpeed : "0";
+}
+function speedChild4() {
+    const v = +document.getElementById("speedChild4").value;
+    memberState[4].cSpeed = v;
+    if (memberState[4].cRun) document.getElementById("sC4Label").textContent = v;
+}
+function colorParent4() { memberState[4].pAlt = !memberState[4].pAlt; }
+function colorChild4()  { memberState[4].cAlt = !memberState[4].cAlt; }
+function alphaParent4() {
+    const a = +document.getElementById("alphaParent4").value / 10;
+    memberState[4].alpha = a;
+    document.getElementById("aP4Label").textContent = a.toFixed(1);
+}
+
+// ---------------------------------------------------------------
+// START
+// ---------------------------------------------------------------
+gl.clearColor(0.0, 0.0, 0.0, 1.0);                     // background color
+gl.enable(gl.DEPTH_TEST);
+gl.enable(gl.BLEND);                                   // needed for alpha
+gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+requestAnimationFrame(animate);
+    </script>
+</body>
+</html>
